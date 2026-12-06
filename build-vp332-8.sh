@@ -1,0 +1,6 @@
+#!/bin/bash
+cd /mnt/d/src/OP-1-Related/local-workshop
+python3 local_site.py --root /mnt/d/src/hundekraft-vpitch --version 3.3.2-vp8 --id 332vp8 --web-tag v3.3.2 --firmware /mnt/d/src/OP1-r246/og-firmware/op1_246.op1 \
+  --output sites/3.3.2-vp8 --local-cores sites/3.3.2-vp7 sites/3.3.2-vp6 sites/3.3.2-vp5 sites/3.3.2-vp4 sites/3.3.2-vp3 sites/3.3.2-vp2 sites/3.3.2-vp1 sites/3.3.1-local sites/3.3.1-vp1 sites/3.3.1-vp2 sites/3.3.1-vp3 \
+  > sites/3.3.2-vp8.log 2>&1
+echo "exit $?"

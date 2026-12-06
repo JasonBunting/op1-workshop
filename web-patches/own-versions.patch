@@ -1,0 +1,46 @@
+diff --git a/app.js b/app.js
+index 99d107d..8cf0d3a 100644
+--- a/app.js
++++ b/app.js
+@@ -1126,14 +1126,31 @@ $('device-feedback').append(stopButton);
+ const ownStatus = (text, error = false) => { $('own-status').textContent = text; $('own-status').classList.toggle('error', error); };
+ function showOwn(inv) {
+   if (inv) { deviceInventory = inv; observedOwn = inv.records.filter(r => r.path?.startsWith('plugins/')); observedOpus = opusRecords(inv).filter(r => opusPath(r.path)); }
+-  const rows = new Map(observedOwn.map(r => [r.name || r.path, {name: r.name, path: r.path, label: `Your plugin · Installed${r.state === 'loaded' ? '' : ' · ' + r.state}`}]));
++  const ver = s => s ? `v${s}` : 'no version';   // own-versions.patch: the version the OP-1 runs and the file's, at a glance
++  const cmp = (a, b) => {                        // dotted versions, numerically: <0 when a is older than b, 0 when equal or unknown
++    if (!a || !b) return 0;
++    const x = a.split('.').map(Number), y = b.split('.').map(Number);
++    for (let k = 0; k < Math.max(x.length, y.length); k++) { const d = (x[k] || 0) - (y[k] || 0); if (d) return d; }
++    return 0;
++  };
++  const change = (dev, file) => {                // the OP-1 has another build of this file: which way would sending go?
++    if (!dev || !file) return `CHANGED: ${ver(dev)} on OP–1 → ${ver(file)}`;
++    const c = cmp(dev, file);
++    return c < 0 ? `UPDATE READY: ${ver(dev)} on OP–1 → ${ver(file)}`
++      : c > 0 ? `OLDER FILE: ${ver(dev)} on OP–1, this is ${ver(file)} (sending goes back)`
++      : `OTHER BUILD: same ${ver(file)} as the OP–1, different file`;
++  };
++  const rows = new Map(observedOwn.map(r => [r.name || r.path, {name: r.name, path: r.path, label: `Your plugin · Installed ${ver(r.version)}${r.state === 'loaded' ? '' : ' · ' + r.state}`}]));
+   // Opus plugin files (opus/, named by path): what the bridge made of each at the last start, with its reason and CPU figure
+   const opusLabel = r => [`Opus plugin · ${OPUS_STATE[r.state] || r.state}${r.state !== 'loaded' && r.reason ? ': ' + r.reason : ''}`, r.version && `v${r.version}`,
+     r.cpu != null && `CPU about ${cpuPercent(r.cpu)} %`].filter(Boolean).join(' · ');
+   for (const r of observedOpus) rows.set(r.name, {name: r.name, path: r.path, title: r.id, label: opusLabel(r)});
+   for (const [p, d, fileName] of ownFiles) {
+     const i = pluginInfo(p, d), on = [...observedOwn, ...observedOpus].find(r => r.path === p && r.crc === i.crc);
+-    rows.set(i.name, {name: i.name, path: p, title: opusPath(p) ? i.savedName : '', label: `${opusPath(p) ? 'Opus plugin' : 'Your plugin'} · ${on ? (opusPath(p) ? opusLabel(on).replace(/^Opus plugin · /, '') : 'Installed') : 'Ready to add / update'} · ${fileName} · ${Math.max(1, Math.round(d.length / 1024))} KB`});
++    const was = !on && observedOwn.find(r => r.path === p);   // an older (or other) build of this file is on the OP-1
++    const state = on ? (opusPath(p) ? opusLabel(on).replace(/^Opus plugin · /, '') : `Installed ${ver(i.version)}`)
++      : was ? change(was.version, i.version) : `Ready to add ${ver(i.version)}`;
++    rows.set(i.name, {name: i.name, path: p, title: opusPath(p) ? i.savedName : '', update: !!was, label: `${opusPath(p) ? 'Opus plugin' : 'Your plugin'} · ${state} · ${fileName} · ${Math.max(1, Math.round(d.length / 1024))} KB`});
+   }
+   for (const r of ownState.removals) rows.set(removalId(r), {...r, pending: true, label: 'Your plugin · Will be removed on update'});
+   const found = showLeftovers();
+@@ -1141,6 +1158,7 @@ function showOwn(inv) {
+   $('own-list').replaceChildren(...[...rows.values()].map(r => {
+     const li = document.createElement('li'), name = document.createElement('span'), btn = document.createElement('button');
+     li.dataset.pendingRemoval = String(!!r.pending);
++    if (r.update) name.style.fontWeight = '600';
+     name.textContent = `${r.title ? `${r.title} (${r.path})` : r.name || r.path} · ${r.label}`;
+     btn.type = 'button'; btn.textContent = pendingUpdate() ? 'Verify first' : r.pending ? 'Undo' : 'Remove'; btn.disabled = busy || devicePending;
+     btn.onclick = async () => {

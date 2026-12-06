@@ -1,0 +1,212 @@
+diff --git a/app.js b/app.js
+index 8cf0d3a..464962e 100644
+--- a/app.js
++++ b/app.js
+@@ -1,6 +1,6 @@
+ import {sameCore, matchesUpdate, updateDifferences, updateNotApplied} from './update-state.js?v=3.3.1-opmodown-20261118';
+ import {saveSelection, loadSelection, loadPlugins, savePlugins, reviewSignature, newPluginState, retiredFiles, migrateRetired} from './plugin-state.js?v=3.3.1-retired-20261118';
+-import {push, openWebMidi, readInventory, readCoreFile, planPlugins, planFullUpdate, assertResolvedPlan, pluginInfo, knlHeader, pluginPath, ldrRangeCrc, PLUGIN_MAX, sizeText, session, ABORT, OK, leftovers, opusPath} from './op1push.js?v=3.3.1-opmodown-20261118';
++import {push, openWebMidi, readInventory, readCoreFile, planPlugins, comparePluginVersions, planFullUpdate, assertResolvedPlan, pluginInfo, knlHeader, pluginPath, ldrRangeCrc, PLUGIN_MAX, sizeText, session, ABORT, OK, leftovers, opusPath} from './op1push.js?v=3.3.1-opmodown-20261118';
+ import {connectionProblem, connectedText, newCoreText, recentlySent, MIDI_ASK, START_CLEAN, leftoverText} from './connect-result.js?v=3.2-leftovers-20261104';   // one message per connection result
+ import {coreRoute, runningRelease} from './core-route.js?v=3.1-core-patch-20261102';      // which release the OP-1 runs; core patches
+ import {initStartClean} from './backup.js?v=3.2-clean-20261104';                         // Start clean: steps and the disk-mode backup
+@@ -187,7 +187,7 @@ function shareWithManual() {
+   const c = choices();
+   const without = [...new Set([...['synths', 'effects', 'utilities'].flatMap(group => release.catalog[group].filter(f => !c[group].includes(f.id)).map(f => f.id)), ...(c.hidden || [])])].sort();
+   const snapshot = {base: c.base, version: '3.0', without, plugins: (release.catalog.op1r_plugins || []).filter(f => !c.hidden?.includes(f.id) && !f.reserved).map(f => f.id), synths: c.synths, effects: c.effects, utilities: c.utilities, hidden: c.hidden || []};
+-  try { if (selectionStorageReady) localStorage.setItem('hundekraft-build', JSON.stringify(snapshot)); } catch (e) { /* private mode: the link below still carries it */ }
++  void snapshot;                                               // local (stateless.patch): not kept; the link below carries it
+   const query = kennel() ? '?version=3.0' + (without.length ? '&without=' + without.map(encodeURIComponent).join(',') : '') : '';
+   document.querySelectorAll('a[href^="manual.html"]').forEach(a => { a.href = 'manual.html' + query + (a.hash || ''); });
+ }
+@@ -647,6 +647,7 @@ function connectionState(inv) {
+   $('own-check').textContent = 'Check again';
+   if ($('own-match')) $('own-match').hidden = !inv?.records;
+   if (adoptDevice) adoptFromDevice(inv);
++  findUpdates(inv);
+ }
+ // Local (op-1-tools): a browser that hasn't made choices for this site yet (a new browser, or a new address for the
+ // same workshop) starts from what the connected OP-1 has, not from the catalog's defaults; Match my OP–1 (#own-match)
+@@ -666,6 +667,50 @@ function adoptFromDevice(inv, asked = false) {
+   update(); rememberSelection();
+   status(asked ? 'Ticked the plugins your OP–1 has, and unticked the rest.' : 'This browser had no choices yet, so it ticked the plugins your OP–1 already has.');
+ }
++// Local (stateless.patch): workshop plugins on the OP-1 whose file differs from this workshop's. Each gets a tick under
++// the device line, off by default: ticked, Review changes sends the workshop's file; unticked, the OP-1 keeps its copy
++// (planPlugins hold). Versions come from the file headers (extension tag 3) and the OP-1's inventory. A firmware
++// update (a new core) sends the workshop's files whatever is ticked here: the old builds may not run on the new core.
++const updateChoices = new Map();                                  // content/ path -> {name, from, to, older, input}
++let updatesRun = 0;
++async function findUpdates(inv) {
++  const run = ++updatesRun, found = [];
++  try {
++    if (!release || !kennel() || !inv?.records) return;
++    const id = configId(variantChoices(validateChoices(choices())), false), variant = release.variants[id];
++    if (!variant) return;
++    if (workshopManifest?.id !== id) {
++      const data = JSON.parse(new TextDecoder().decode(await checkedAsset(`variants/${id}/manifest.json`, variant.sha256)));
++      if (data.release?.id !== release.release.id) return;
++      workshopManifest = {id, data};
++    }
++    const names = workshopNames();
++    for (const r of inv.records) {
++      if (!r.path?.startsWith('content/') || r.source === 'builtin') continue;
++      const entry = workshopManifest.data.added_files.find(e => e.path === r.path);
++      if (!entry || !pluginPath(r.path) || !/^[a-zA-Z0-9_.-]+$/.test(entry.blob)) continue;
++      const i = pluginInfo(r.path, await checkedAsset(`variants/${id}/${entry.blob}`, entry.sha256));
++      if (i.crc === r.crc) continue;
++      found.push({path: r.path, name: names.get(r.path.slice(8).replace(/\.(knl|op1p)$/, '')) || i.name, from: r.version || '', to: i.version || '',
++                  order: comparePluginVersions(i.version, r.version)});
++    }
++  } catch (e) { console.warn('update check:', e); }
++  if (run !== updatesRun) return;
++  const was = new Map([...updateChoices].map(([p, u]) => [p + u.to, !!u.input?.checked]));
++  updateChoices.clear();
++  const v = s => s ? 'v' + s : 'no version';
++  $('updates-list').replaceChildren(...found.map(u => {
++    const li = document.createElement('li'), label = document.createElement('label'), input = document.createElement('input');
++    input.type = 'checkbox'; input.checked = was.get(u.path + u.to) || false; input.dataset.update = u.path;
++    input.onchange = () => { if ($('push-plan')) $('push-plan').hidden = true; };
++    const how = u.order === 1 ? 'update' : u.order === -1 ? 'older than yours: ticking goes back' : u.order === 0 ? 'same version, another build' : 'different file';
++    label.append(input, ` ${u.name}: ${v(u.from)} on OP–1 → ${v(u.to)} (${how})`);
++    li.append(label); updateChoices.set(u.path, {...u, input}); return li;
++  }));
++  $('updates').hidden = !found.length;
++  $('updates-title').textContent = `${found.length} workshop plugin${found.length === 1 ? ' has' : 's have'} another version here. Tick the ones to send; the rest stay as they are on your OP–1.`;
++}
++const heldUpdates = () => [...updateChoices].filter(([, u]) => !u.input.checked).map(([p]) => p);
+ function dropAdopt() {
+   adoptDevice = false;
+   try { localStorage.removeItem(ADOPT_KEY + release.catalog.base); } catch { /* storage blocked: only this tab forgets */ }
+@@ -815,7 +860,7 @@ function planBox() {                                           // the plugin lis
+ // that could be removed. Draws the final list under the progress bar.
+ async function settlePlan(inv, wanted, opts, full = false) {
+   const box = planBox(), planner = full ? planFullUpdate : planPlugins;
+-  opts = {...opts, retired: retiredFiles(release.catalog)};       // the retired ports: removed whatever is ticked
++  opts = {...opts, retired: retiredFiles(release.catalog), hold: full ? [] : heldUpdates()};   // local: updates not chosen stay as they are       // the retired ports: removed whatever is ticked
+   let winners = {}, asked = false, unknownAccepted = false, acceptedSignature = null;
+   for (;;) {
+     rememberSelection();
+@@ -1523,7 +1568,7 @@ try {
+     let saved = loadSelection(release.catalog.base);
+     if (!saved) {
+       // Migrate the former manual-only snapshot once, before the initial update overwrites it.
+-      const legacy = JSON.parse(localStorage.getItem('hundekraft-build') || 'null');
++      const legacy = null;                                       // local (stateless.patch): nothing old is read back
+       if (legacy?.base === release.catalog.base && ['synths', 'effects', 'utilities', 'plugins', 'hidden'].every(g => Array.isArray(legacy[g]))) {
+         saved = {cap: 1024, inputs: {}};
+         for (const i of document.querySelectorAll('#catalog input[type=checkbox]')) {
+@@ -1547,10 +1592,7 @@ try {
+       restored = true;
+     }
+     // local: nothing saved here, or saved defaults nobody has changed yet: the first connected OP-1 decides
+-    try {
+-      if (!restored) localStorage.setItem(ADOPT_KEY + release.catalog.base, '1');
+-      adoptDevice = localStorage.getItem(ADOPT_KEY + release.catalog.base) === '1';
+-    } catch { adoptDevice = !restored; }
++    adoptDevice = true;                                          // local (stateless.patch): every visit starts from the OP-1
+     selectionStorageReady = true;
+   } catch (e) { storageError = 'Could not restore selections; existing data was preserved: ' + e.message; }
+   try {
+diff --git a/index.html b/index.html
+index 5a2eaf0..9f488db 100644
+--- a/index.html
++++ b/index.html
+@@ -41,7 +41,7 @@
+ <nav class="cat-tabs" id="cat-tabs" role="tablist" aria-label="Categories"></nav>
+ <div id="cat-filter" class="cat-filter" role="search" hidden></div>
+ <div id="cat-panels"></div>
+-<section id="own" hidden aria-label="Your plugins"><div class="section-label"><span>YOUR PLUGINS</span><a href="llms.txt">Make a plugin →</a></div><p>Add .knl, .op1p or .opmod files here. Connected OP–1 uploads appear in this list too, including files added from another browser.</p><label id="own-drop" class="file-area own-drop"><strong>Add your plugin files</strong><input type="file" id="own-files" accept=".knl,.op1p,.opmod" multiple></label><ul id="own-list"></ul><p id="own-empty">No uploaded plugins yet.</p><p id="own-status" role="status" aria-live="polite"></p><details><summary>Storage and plugin safety</summary><p>Choices and plugin files are saved in this browser and site address. Clearing site data removes them. Only add plugins from people you trust: they run as firmware code. If startup fails, restart once without plugin files, reconnect here and remove the plugin. An Opus plugin (<code>.opmod</code>) with the same name as one of ours shows up with <code>_o</code> after its name.</p></details></section>
++<section id="own" hidden aria-label="Your plugins"><div class="section-label"><span>YOUR PLUGINS</span><a href="llms.txt">Make a plugin →</a></div><p>Add .knl, .op1p or .opmod files here. Plugins already on the connected OP–1 appear in this list with their versions. Files you add here are only kept until you leave or reload the page.</p><label id="own-drop" class="file-area own-drop"><strong>Add your plugin files</strong><input type="file" id="own-files" accept=".knl,.op1p,.opmod" multiple></label><ul id="own-list"></ul><p id="own-empty">No uploaded plugins yet.</p><p id="own-status" role="status" aria-live="polite"></p><details><summary>Storage and plugin safety</summary><p>Nothing is saved in this browser: each visit starts from what the connected OP–1 has. Only add plugins from people you trust: they run as firmware code. If startup fails, restart once without plugin files, reconnect here and remove the plugin. An Opus plugin (<code>.opmod</code>) with the same name as one of ours shows up with <code>_o</code> after its name.</p></details></section>
+ <section id="presets-device" class="presets-device" hidden aria-label="Presets on your OP–1"><div class="section-label"><span>PRESETS</span><span>PRESETS GO IN RIGHT AWAY. NO RESTART.</span></div>
+ <div class="pgrid">
+ <div class="pcard pcard-device"><div class="section-label"><span>ON YOUR OP–1</span><button type="button" id="presets-refresh" class="link-button">Refresh</button></div><h2>What’s on your OP–1</h2><p id="presets-counts"></p><ul id="presets-list"></ul><p id="presets-empty" hidden>No presets of your own on the OP–1 yet.</p><p id="presets-incomplete" hidden>Some preset names are too long for this list, so it may be missing a few. Update the OP–1 to see them all.</p><button type="button" id="presets-delete" class="primary" disabled>Delete selected</button></div>
+@@ -69,6 +69,7 @@
+ <p id="device-state" role="status">Connect your OP–1 by USB to see what’s installed.</p>
+ <div id="leftovers" class="leftovers" hidden><p id="leftovers-text"></p><ul id="leftovers-list"></ul><button type="button" id="leftovers-remove" hidden>Remove old copies</button><p id="leftovers-hint" class="device-hint" hidden></p></div>
+ <p id="device-clean" class="device-hint" hidden><span id="device-clean-text"></span> <a href="#start-clean">How to back up and format →</a></p>
++<div id="updates" class="leftovers" hidden><p id="updates-title"></p><ul id="updates-list" class="update-choices"></ul></div>
+ <button type="button" id="own-check">Connect my OP–1</button>
+ <button type="button" id="own-match" hidden title="Tick the plugins your OP–1 has and untick the rest">Match my OP–1</button>
+ <button type="button" id="own-send" class="download">Review changes →</button>
+diff --git a/op1push.js b/op1push.js
+index f570ccb..54d1079 100644
+--- a/op1push.js
++++ b/op1push.js
+@@ -660,7 +660,10 @@ export function comparePluginVersions(a, b) {
+ // with keepContent too, and never sent; its removed row carries retired = the replacement's name. Matched by path only:
+ // the Opus dx and dimension that replace two of them have the ports' names.
+ // -> {send, deletes, off, offChanged, conflicts: [{claim, names, winner}], entries, removed, changed}
+-export function planPlugins(inv, wanted, {winners = {}, own = [], drop = [], keepContent = false, metadata = {}, builtins, forceOn = [], forceOff = [], retired = {}} = {}) {
++export function planPlugins(inv, wanted, {winners = {}, own = [], drop = [], keepContent = false, metadata = {}, builtins, forceOn = [], forceOff = [], retired = {}, hold = []} = {}) {
++  // local (stateless.patch): hold = content/ paths whose update was not chosen: the OP-1 keeps its copy as it is
++  const held = new Set(wanted.filter(([p]) => hold.includes(p)).map(([p]) => p));
++  wanted = wanted.filter(([p]) => !held.has(p));
+   const gone = new Map(Object.entries(retired || {}));
+   const ownNames = new Set(own.map(([p, d]) => pluginInfo(p, d).name)), ownPaths = new Set(own.map(([p]) => p));
+   const installedOwn = new Set((inv.records || []).filter(r => r.path?.startsWith('plugins/') && !drop.includes(r.path)).map(r => r.name));
+@@ -679,7 +682,7 @@ export function planPlugins(inv, wanted, {winners = {}, own = [], drop = [], kee
+   // only be refused again, so the same bytes stay and Your plugins shows why
+   const send = wanted.filter(([p]) => !(byPath.get(p) && byPath.get(p).crc === info.get(p).crc && (byPath.get(p).state !== 'failed' || opusPath(p))));
+   const removed = files.filter(r => (pluginPath(r.path) || opusPath(r.path)) && !info.has(r.path) && (gone.has(r.path) ||
+-    (r.path.startsWith('content/') && !keepContent) || ownNames.has(r.name) || drop.includes(r.path)));
++    (r.path.startsWith('content/') && !keepContent && !held.has(r.path)) || ownNames.has(r.name) || drop.includes(r.path)));
+   for (const r of removed) if (ownNames.has(r.name) && !replaced.has(r.name)) replaced.set(r.name, r.path);
+   for (const r of inv.records) if (r.source === 'builtin' && ownNames.has(r.name)) replaced.set(r.name, 'the built-in ' + r.name);
+   const entries = [];
+diff --git a/plugin-state.js b/plugin-state.js
+index a6cb141..fc37b30 100644
+--- a/plugin-state.js
++++ b/plugin-state.js
+@@ -1,11 +1,13 @@
+ // Browser-local desired state. Restoring state never changes a device.
++// local (stateless.patch): held in this tab only. Nothing goes to localStorage or IndexedDB; a new visit starts from
++// what the connected OP-1 has. Old saved data from before the patch is left alone and no longer read.
+ const PREFIX = 'hundekraft-selection-v1:';
+ const selections = new Map(), revisions = new Map();
+ export const newPluginState = () => ({schema: 1, revision: 0, files: [], removals: [], reviews: {}, toggles: {}, verification: null});
+ const conflict = () => Object.assign(Error('Another workshop tab changed saved selections. Reload this tab before continuing.'), {name: 'StateConflictError'});
+ const record = v => !!v && typeof v === 'object' && !Array.isArray(v);
+ export function loadSelection(base) {
+-  const raw = localStorage.getItem(PREFIX + base);
++  const raw = null;                                              // local: never restored
+   selections.set(base, raw);
+   if (raw === null) return null;
+   const v = JSON.parse(raw);
+@@ -14,11 +16,7 @@ export function loadSelection(base) {
+   return v;
+ }
+ export function saveSelection(base, inputs, cap) {
+-  const key = PREFIX + base, current = localStorage.getItem(key);
+-  if (!selections.has(base) || current !== selections.get(base)) throw conflict();
+-  const raw = JSON.stringify({schema: 1, inputs, cap});
+-  if (raw !== current) localStorage.setItem(key, raw);
+-  selections.set(base, raw);
++  selections.set(base, JSON.stringify({schema: 1, inputs, cap}));   // local: this tab only
+ }
+ // Plugins retired from the workshop for a bundled replacement (3.3.1: the six ports; the catalog's reserved entries with
+ // replaced_by): {id, path: the file the workshop put on the OP-1 (content/<id>.knl), by: the replacement's id, name: its
+@@ -73,7 +71,10 @@ function open() {
+   }
+   return database;
+ }
+-export async function loadPlugins(base) {
++export async function loadPlugins(base) {   // local: a fresh state every visit
++  revisions.set(base, 0); return newPluginState();
++}
++async function loadSavedPlugins(base) {      // upstream's, unused
+   const db = await open();
+   return new Promise((resolve, reject) => {
+     const tx = db.transaction('states', 'readonly'), r = tx.objectStore('states').get(base);
+@@ -87,7 +88,10 @@ export async function loadPlugins(base) {
+   });
+ }
+ let writes = Promise.resolve();
+-export function savePlugins(base, state) {
++export function savePlugins(base, state) {   // local: this tab only, nothing written
++  return Promise.resolve();
++}
++function saveStoredPlugins(base, state) {   // upstream's, unused
+   const snapshot = structuredClone(state);
+   const task = writes.catch(() => {}).then(async () => {
+     if (!revisions.has(base)) throw Error('Saved plugins were not loaded; existing data was preserved');

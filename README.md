@@ -37,6 +37,16 @@ copy of the tag's file (`git -C /d/src/op1-workshop show v<version>:app.js`) and
    you change a tick by hand. **Match my OP–1**, next to Check again once an OP-1 is connected, does the same at any
    time. Your own files (`plugins/`, `opus/`) were never removed by the plan; a `content/` file with no catalog entry
    (left from an older release) still is, as upstream does.
+2. `own-versions.patch` (`app.js`, 2026-12-06, after `adopt-device.patch`): Your plugins rows show versions:
+   "Installed v0.2.3", "Ready to add v0.2.3", or, in bold when the OP-1 has another build of the file, "UPDATE READY:
+   v0.2.2 on OP–1 → v0.2.3", "OLDER FILE: v0.7.4 on OP–1, this is v0.7.3 (sending goes back)" or "OTHER BUILD". The versions come from the .knl's extension tag 3 and the OP-1's inventory.
+3. `stateless.patch` (`app.js`, `plugin-state.js`, `op1push.js`, `index.html`, 2026-12-06, after `own-versions.patch`):
+   the page remembers nothing between visits. Selections and own files live in the tab only (`plugin-state.js` load
+   and save are in-memory; the `hundekraft-build` manual snapshot isn't written), and every visit ticks what the
+   connected OP-1 has (adopt-device, now always on). Workshop plugins whose file on the OP-1 differs from this
+   workshop's are listed under the device line, each with a tick, off by default; unticked ones stay as they are
+   (`planPlugins` option `hold`). A firmware update (new core) sends the workshop's files regardless. Old saved data
+   from before the patch is left in the browser, unread. Still remembered: the DX bank names sent (`dx-banks.js`).
 
 ## A new site
 
