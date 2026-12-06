@@ -1,0 +1,18 @@
+diff --git a/app.js b/app.js
+index 464962e..86d4656 100644
+--- a/app.js
++++ b/app.js
+@@ -1065,7 +1065,12 @@ async function withDevice(action, own = false) {
+       await action();
+     });
+   } catch (e) { deviceError(e); }
+-  finally { devicePending = false; lock(false); }
++  finally {
++    devicePending = false; lock(false);
++    // local (adopt-unlocked.patch): Check again reads the OP-1 inside here, where the ticks are locked and
++    // adoptFromDevice (from connectionState) stood down; now they're free, the OP-1 that was read decides
++    if (adoptDevice && deviceInventory) adoptFromDevice(deviceInventory);
++  }
+ }
+ $('push-send').addEventListener('click', () => withDevice(() => sendToOp1()));
+ $('own-send').addEventListener('click', () => withDevice(() => sendToOp1(), true));
