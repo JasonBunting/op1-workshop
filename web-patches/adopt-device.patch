@@ -1,0 +1,87 @@
+diff --git a/app.js b/app.js
+index 2662891..99d107d 100644
+--- a/app.js
++++ b/app.js
+@@ -19,6 +19,8 @@ let coreState = null;                                            // {installed,
+ let autoReview = false;                                          // Choose op1_246.op1 from the device card: review once it's verified
+ let observedOwn = [];                                            // your own plugins the connected OP-1 reports (inventory records)
+ let observedOpus = [];                                           // the Opus plugin files (opus/) the connected OP-1 reports (foreign records)
++let adoptDevice = false;                                         // local: no choices made in this browser yet: tick what the connected OP-1 has (adoptFromDevice)
++const ADOPT_KEY = 'hundekraft-adopt-pending:';                  // local: + base; '1' until the OP-1 was matched or a tick was changed by hand
+ let ownFiles = [];                                              // your own plugin files: [[plugins/ or opus/ path, bytes, file name]]
+ const ownPath = p => !!p && (p.startsWith('plugins/') || opusPath(p));   // a file Your plugins adds and removes
+ let stopConnectionWatch = null, deviceInventory = null, firmwareWait = null, stopVerification = false, verificationController = null, retryAction = 'connect';
+@@ -428,7 +430,7 @@ function setControls() {
+   document.querySelectorAll('#catalog input[type=checkbox], #export, #import, #own-files').forEach(el => el.disabled = editingLocked());
+   if (editingLocked()) document.querySelectorAll('#selection-plan input, #selection-plan button').forEach(el => el.disabled = true);
+   $('firmware').disabled = busy || devicePending;
+-  document.querySelectorAll('#own-list button, #leftovers button, #own-check, #own-send, #push-send').forEach(el => el.disabled = busy || devicePending || storageBlocked);
++  document.querySelectorAll('#own-list button, #leftovers button, #own-check, #own-match, #own-send, #push-send').forEach(el => el.disabled = busy || devicePending || storageBlocked);
+   if (firmwareWait) $('firmware').disabled = false;
+ }
+ function lock(value) {
+@@ -484,6 +486,9 @@ for (const event of ['dragenter', 'dragover']) $('drop-zone').addEventListener(e
+ $('drop-zone').addEventListener('dragleave', () => $('drop-zone').classList.remove('dragover'));
+ $('drop-zone').addEventListener('drop', e => { e.preventDefault(); $('drop-zone').classList.remove('dragover'); chooseFile(e.dataTransfer.files[0]); });
+ $('workshop').addEventListener('change', e => { if (e.target.matches('#catalog input[type=checkbox][data-group], #catalog input[type=checkbox][data-plugin], #catalog input[type=checkbox][data-core]')) { clearDownloads(); updateStage(null); $('push-progress').hidden = true; pushStatus('Selections changed. Press Review changes to see what will be sent.'); update(); status(file ? 'Choices updated. Ready to build.' : 'Choose your original R246 firmware to continue.'); } });
++// local: a tick changed by hand means this browser has choices of its own: the OP-1 no longer sets them on connect
++$('workshop').addEventListener('change', e => { if (e.isTrusted && release && e.target.matches('#catalog input[type=checkbox]')) dropAdopt(); });
++$('own-match')?.addEventListener('click', () => { if (deviceInventory) adoptFromDevice(deviceInventory, true); });
+ $('cancel').addEventListener('click', () => {
+   if (!worker) return;
+   worker.cancelBuild?.(); worker.terminate(); worker = null; clearDownloads();
+@@ -640,6 +645,30 @@ function connectionState(inv) {
+   deviceState(c.state, c.newCore ? 'warn' : 'ok');
+   startClean(!!c.startClean);
+   $('own-check').textContent = 'Check again';
++  if ($('own-match')) $('own-match').hidden = !inv?.records;
++  if (adoptDevice) adoptFromDevice(inv);
++}
++// Local (op-1-tools): a browser that hasn't made choices for this site yet (a new browser, or a new address for the
++// same workshop) starts from what the connected OP-1 has, not from the catalog's defaults; Match my OP–1 (#own-match)
++// does the same at any time. Each catalog plugin is ticked when its file is in content/ on the OP-1
++// (release.plugin_metadata: name -> content/<name>.knl; an Opus entry's main file is content/<first opmod>.opmod) and
++// unticked when it isn't. The page saves its defaults on first load, so "not yet" is kept in localStorage (ADOPT_KEY)
++// until the OP-1 is matched or a tick is changed by hand. Your own files in plugins/ and opus/ were never removed by the
++// plan anyway; content/ files with no catalog entry (left over from an older release) still go, as upstream does.
++function adoptFromDevice(inv, asked = false) {
++  if (!release || !selectionsReady || !selectionStorageReady || editingLocked()) return;
++  const have = new Set((inv?.records || []).filter(r => r.path?.startsWith('content/')).map(r => r.path));
++  if (!have.size) { if (asked) status('Your OP–1 has no workshop plugins to match yet.'); return; }   // a new install: keep the defaults
++  dropAdopt();
++  const set = (name, path) => { const input = catalogInput(name); if (input && !input.disabled) input.checked = have.has(path); };
++  for (const p of release.plugin_metadata?.plugins || []) if (p.path?.startsWith('content/') && p.path.endsWith('.knl')) set(p.name, p.path);
++  for (const f of release.catalog.op1r_plugins || []) if (!f.reserved && f.opmod?.length) set(f.id, 'content/' + f.opmod[0].replace(/^opus\./, '') + '.opmod');
++  update(); rememberSelection();
++  status(asked ? 'Ticked the plugins your OP–1 has, and unticked the rest.' : 'This browser had no choices yet, so it ticked the plugins your OP–1 already has.');
++}
++function dropAdopt() {
++  adoptDevice = false;
++  try { localStorage.removeItem(ADOPT_KEY + release.catalog.base); } catch { /* storage blocked: only this tab forgets */ }
+ }
+ // The manual's Start clean under the device line: an OP-1 on another firmware or a hundekraft before 3.0
+ function startClean(on) { $('device-clean-text').textContent = START_CLEAN; $('device-clean').hidden = !on; }
+@@ -1499,6 +1528,11 @@ try {
+       }
+       restored = true;
+     }
++    // local: nothing saved here, or saved defaults nobody has changed yet: the first connected OP-1 decides
++    try {
++      if (!restored) localStorage.setItem(ADOPT_KEY + release.catalog.base, '1');
++      adoptDevice = localStorage.getItem(ADOPT_KEY + release.catalog.base) === '1';
++    } catch { adoptDevice = !restored; }
+     selectionStorageReady = true;
+   } catch (e) { storageError = 'Could not restore selections; existing data was preserved: ' + e.message; }
+   try {
+diff --git a/index.html b/index.html
+index 1051c29..5a2eaf0 100644
+--- a/index.html
++++ b/index.html
+@@ -70,6 +70,7 @@
+ <div id="leftovers" class="leftovers" hidden><p id="leftovers-text"></p><ul id="leftovers-list"></ul><button type="button" id="leftovers-remove" hidden>Remove old copies</button><p id="leftovers-hint" class="device-hint" hidden></p></div>
+ <p id="device-clean" class="device-hint" hidden><span id="device-clean-text"></span> <a href="#start-clean">How to back up and format →</a></p>
+ <button type="button" id="own-check">Connect my OP–1</button>
++<button type="button" id="own-match" hidden title="Tick the plugins your OP–1 has and untick the rest">Match my OP–1</button>
+ <button type="button" id="own-send" class="download">Review changes →</button>
+ <p class="device-scope">Applies your workshop selections and your own plugins together. You’ll review every change before sending.</p>
+ <ol id="update-steps" class="update-steps" aria-label="Update progress" hidden><li data-step="prepare">Prepare</li><li data-step="send">Send</li><li data-step="confirm">Confirm</li><li data-step="restart">Restart</li><li data-step="verified">Verified</li></ol>

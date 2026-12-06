@@ -21,6 +21,22 @@ Where the pieces live:
 | `iis-setup.ps1` | Once, as administrator: IIS site `op1-workshop` on `http://localhost:8766`, serving `current`. |
 | `use-site.ps1` | Points `current` at a folder in `sites/` (default: the newest). No administrator needed. |
 | `serve.ps1` | Fallback when IIS is stopped: Python's web server on the same port. |
+| `web-patches/*.patch` | Our changes to the published web app; `local_site.py` applies them to every site it builds (below). |
+
+## Web app patches
+
+`local_site.py` copies the web app from the release tag, then applies every `web-patches/*.patch` in name order with
+`patch -p1`. A patch that no longer applies stops the build: update it rather than dropping it. To change one, edit a
+copy of the tag's file (`git -C /d/src/op1-workshop show v<version>:app.js`) and write the patch with
+`git diff --no-index --no-prefix a b` from folders `a` (the tag's files) and `b` (yours).
+
+1. `adopt-device.patch` (`app.js`, `index.html`, 2026-12-05): a browser that hasn't made choices for this site yet
+   (a new browser, or a new address such as `http://thetrinity:8766`) ticks the catalog plugins whose files are on
+   the connected OP-1 (`content/`) and unticks the rest, instead of starting from the catalog's defaults. It waits
+   for the first connection across reloads (localStorage `hundekraft-adopt-pending:<base>`) and stops waiting once
+   you change a tick by hand. **Match my OP–1**, next to Check again once an OP-1 is connected, does the same at any
+   time. Your own files (`plugins/`, `opus/`) were never removed by the plan; a `content/` file with no catalog entry
+   (left from an older release) still is, as upstream does.
 
 ## A new site
 

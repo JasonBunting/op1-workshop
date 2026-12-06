@@ -127,6 +127,12 @@ for name in listing:
     dst = out / name; dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_bytes(subprocess.run(['git', '-C', str(a.history), 'show', f'{a.web_tag}:{name}'],
                                    capture_output=True, check=True).stdout)
+# ---- our changes to the web app: web-patches/*.patch, in name order (README "Web app patches"). A patch that no
+# longer applies (a new --web-tag changed those lines) stops the build: update the patch, don't drop it silently ----
+for patch in sorted((Path(__file__).resolve().parent / 'web-patches').glob('*.patch')):
+    # patch, not git apply: sites/ is inside this repository, where git apply skips paths outside the current folder
+    subprocess.run(['patch', '-p1', '--forward', '--batch', '--no-backup-if-mismatch', '-i', str(patch)], cwd=out, check=True)
+    print('web patch applied:', patch.name)
 shutil.rmtree(generated)
 print(json.dumps({'site': str(out), 'release': rel['id'], 'version': a.version, 'changed': changed,
                   'cores': [r['version'] for r in json.loads((out / 'cores.json').read_text())['releases']]}, indent=1))
