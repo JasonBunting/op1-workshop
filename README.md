@@ -47,9 +47,6 @@ copy of the tag's file (`git -C /d/src/op1-workshop show v<version>:app.js`) and
    workshop's are listed under the device line, each with a tick, off by default; unticked ones stay as they are
    (`planPlugins` option `hold`). A firmware update (new core) sends the workshop's files regardless. Old saved data
    from before the patch is left in the browser, unread. Still remembered: the DX bank names sent (`dx-banks.js`).
-4. `adopt-unlocked.patch` (`app.js`, 2026-12-06): matching the ticks to the OP-1 (`adoptFromDevice`) no longer waits
-   for a device read to finish (it only changes ticks); it still stops while storage is blocked or an update awaits
-   verification. Check again reads the OP-1 inside `withDevice`, where the old `editingLocked()` test was always true.
 4. `adopt-unlocked.patch` (`app.js`, 2026-12-06, after `stateless.patch`): Check again reads the OP-1 inside
    `withDevice`, where the ticks are locked, so the adopt from `connectionState` stood down and the plan showed the
    catalog's defaults (new plugins added, yours removed). `withDevice` now runs the adopt once more after the read,
