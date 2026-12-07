@@ -51,6 +51,10 @@ copy of the tag's file (`git -C /d/src/op1-workshop show v<version>:app.js`) and
    `withDevice`, where the ticks are locked, so the adopt from `connectionState` stood down and the plan showed the
    catalog's defaults (new plugins added, yours removed). `withDevice` now runs the adopt once more after the read,
    with the ticks free.
+5. `upstream-pr17-removal.patch` (`app.js`, `index.html`, 2026-12-07, last): Hundekraft/op1-workshop PR 17 (tencur,
+   unmerged upstream). A plugin marked for removal, or switched off, no longer counts toward the memory and screen
+   checks, so Send isn't blocked by the plugin you are removing to make room; the checks run again after the
+   inventory read.
 
 ## A new site
 

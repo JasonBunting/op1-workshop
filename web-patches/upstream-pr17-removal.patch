@@ -1,0 +1,76 @@
+--- a/app.js	2026-12-07 01:05:55.371256100 -0800
++++ b/app.js	2026-12-07 01:05:55.495254100 -0800
+@@ -299,6 +299,10 @@
+   const need = Math.ceil(total / t.align) * t.align;
+   return {need, percent: Math.round(1000 * need / t.max) / 10, over: Math.max(0, need - t.max)};
+ }
++// A plugin the OP-1 reports still takes memory after the next update unless it is off there (now, or stored for the
++// next boot: kennel.off) or this page will remove it (a pending removal goes with the same update)
++const stillOn = r => !/off|removed/.test(r.state || '') && !(r.name && deviceInventory?.off?.includes(r.name)) &&
++  !ownState.removals.some(x => removalMatches(x, r));
+ // your own files' arena needs (kn_load.c kn_peek: load size + call stubs + alignment pad; an .op1p's image + bss + 3),
+ // and the ones the connected OP-1 reports that aren't listed here (only their size is known)
+ function ownArena() {
+@@ -313,7 +317,7 @@
+       out.push([load + 3 + 12 * imports + align - 1, new TextDecoder().decode(d).includes('_op1_screen_draw_cached')]);
+     } catch { out.push([d.length, false]); }
+   }
+-  for (const r of observedOwn) if (!listed.has(r.name) && !/off|removed/.test(r.state || '')) out.push([r.size || 0, false]);
++  for (const r of observedOwn) if (!listed.has(r.name) && stillOn(r)) out.push([r.size || 0, false]);
+   return out;
+ }
+ const ARENA_ORANGE = 92;                                         // the bar's colours: green up to 92 %, orange above, red over 100 %
+@@ -359,7 +363,7 @@
+   const listed = new Map(ownFiles.filter(([p]) => !opusPath(p)).map(([p, d]) => [pluginInfo(p, d).name, d]));   // .opmod: no screen record
+   let n = 0;
+   for (const d of listed.values()) { const svg = d[0] === 0x3C ? d.indexOf(0) : 0; n += Math.max(b.own_min, Math.ceil(Math.max(svg, 0) * b.own_svg_factor)); }
+-  for (const r of observedOwn) if (!listed.has(r.name) && !/off|removed/.test(r.state || '')) n += Math.max(b.own_min, Math.ceil((r.size || 0) * b.own_size_factor));
++  for (const r of observedOwn) if (!listed.has(r.name) && stillOn(r)) n += Math.max(b.own_min, Math.ceil((r.size || 0) * b.own_size_factor));
+   return n;
+ }
+ // The main-page tick for a workshop plugin file (content/<file>), or null: the review's On / Off follows it
+@@ -904,6 +908,13 @@
+     return {...plan, reviewedInventory: current, managesOwn: manageOwn};
+   }
+ }
++// The send's memory checks (screens, plugin arena): the reason it can't go, or ''. Run again after the inventory read,
++// since what the OP-1 reports (and which of it is off or being removed) is only known then.
++function memoryOver() {
++  if (screenMemory(choices(), ownScreens()).over) return 'That’s a bit more than the OP–1 has room for. Untick a plugin or two and it will fit. Nothing has been sent.';
++  if (pluginArena(choices(), ownArena())?.over) return 'Too much for the OP–1’s plugin memory: the last plugins wouldn’t load. Untick one or two first. Nothing has been sent.';
++  return '';
++}
+ // Plugin management remains build-free with a matching core; otherwise prepare and review a full update.
+ async function sendToOp1() {
+   let ownOnly = true;
+@@ -913,9 +924,7 @@
+     unresolvedUpdate();
+     return;
+   }
+-  const screens = screenMemory(choices(), ownScreens());
+-  if (screens.over) { ownStatus('That’s a bit more than the OP–1 has room for. Untick a plugin or two and it will fit. Nothing has been sent.', true); return; }
+-  if (pluginArena(choices(), ownArena())?.over) { ownStatus('Too much for the OP–1’s plugin memory: the last plugins wouldn’t load. Untick one or two first. Nothing has been sent.', true); return; }
++  if (memoryOver()) { ownStatus(memoryOver(), true); return; }
+   const own = ownFiles.map(([p, d]) => [p, d]);
+   let expectedPlan = null;
+   let files = ownOnly ? own : pushFiles, total = files.reduce((n, [, d]) => n + d.length, 0), port, sent = 0, extra = {}, pluginsOnly = false;
+@@ -936,6 +945,8 @@
+     observeConnection(port); connectionState(inv);
+     const recheck = () => readInventory(port, {log});
+     showInventory(inv);
++    const over = memoryOver();                                  // again, with what this OP-1 really has
++    if (over) { ownStatus(over, true); pushStatus(over, true); updateStage(null); return; }
+     if (ownOnly) {
+       const target = targetCore();
+       const coreMatches = sameCore(target, inv?.core);
+--- a/index.html	2026-12-07 01:05:55.402255600 -0800
++++ b/index.html	2026-12-07 01:05:55.521254100 -0800
+@@ -5,7 +5,7 @@
+ <title>hundekraft 3.1 / Firmware workshop</title>
+ <link rel="icon" href="favicon.ico?v=3" sizes="any"><link rel="icon" type="image/png" href="favicon-32.png?v=3"><link rel="apple-touch-icon" href="apple-touch-icon.png?v=3">
+ <link rel="stylesheet" href="style.css?v=3.3.1-cup3-20261118"><link rel="stylesheet" href="preview.css?v=hundekraft-3.0"><link rel="stylesheet" href="manual/manual.css?v=hundekraft-3.1-nav-20261101">
+-<script type="module" src="app.js?v=3.3.1-cup3-20261118"></script>
++<script type="module" src="app.js?v=3.3.1-removal-count-20261118"></script>
+ <link rel="alternate" type="text/plain" href="llms.txt" title="Kennel plugin development for coding assistants">
+ </head>
+ <body>
