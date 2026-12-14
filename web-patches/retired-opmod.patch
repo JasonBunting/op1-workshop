@@ -1,0 +1,19 @@
+--- a/plugin-state.js
++++ b/plugin-state.js
+@@ -26,9 +26,14 @@
+ export function retiredPorts(catalog) {
+   const all = catalog?.op1r_plugins || [];
+   return all.filter(f => f.reserved && (f.replaced_by || f.retired)).map(f => ({id: f.id, path: `content/${f.id}.knl`, by: f.replaced_by || null,
+-    name: f.replaced_by ? all.find(g => g.id === f.replaced_by)?.name || f.replaced_by : null}));
++    name: f.replaced_by ? all.find(g => g.id === f.replaced_by)?.name || f.replaced_by : null,
++    // local (retired-opmod.patch): a retired Opus entry (catalog "opmod", e.g. matrix_o replaced by our matrix port) is
++    // its file wherever it is: content/<name>.opmod (bundled) or opus/<name>.opmod (pushed). The core refuses the port
++    // beside either (kn_retired.h), so both go whatever is ticked.
++    paths: f.opmod?.length ? f.opmod.map(m => m.replace(/^opus\./, '')).flatMap(n => [`content/${n}.opmod`, `opus/${n}.opmod`])
++                           : [`content/${f.id}.knl`]}));
+ }
+-export const retiredFiles = catalog => Object.fromEntries(retiredPorts(catalog).map(r => [r.path, r.name || true]));
++export const retiredFiles = catalog => Object.fromEntries(retiredPorts(catalog).flatMap(r => r.paths.map(p => [p, r.name || true])));
+ // Saved catalog ticks (loadSelection inputs) that still name a retired plugin: the key goes, and its replacement takes
+ // the tick (a retired plugin left on ticks it; one left off unticks it unless the replacement has its own saved tick),
+ // as runtime.normalize maps a hidden one. -> {inputs, moved: [[old id, replacement name]] of the ticked ones}
