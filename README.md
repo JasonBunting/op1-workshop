@@ -7,7 +7,7 @@ the published workshop.
 Where the pieces live:
 
 1. **The core's source and its patches:** `JasonBunting/hundekraft-source`, branch `custom` (worktree
-   `D:\src\hundekraft-vpitch`). Each commit there says what it is for and what to check on an upgrade.
+   `D:\src\op-1\my repos\hundekraft-vpitch`). Each commit there says what it is for and what to check on an upgrade.
 2. **The web app and its release tags:** this repository's `main` and the `v3.*` tags fetched from `upstream`
    (`git fetch upstream --tags`). `local_site.py` reads the web app from a tag with `git show`, so no checkout is
    needed.
@@ -27,7 +27,7 @@ Where the pieces live:
 
 `local_site.py` copies the web app from the release tag, then applies every `web-patches/*.patch` in name order with
 `patch -p1`. A patch that no longer applies stops the build: update it rather than dropping it. To change one, edit a
-copy of the tag's file (`git -C /d/src/op1-workshop show v<version>:app.js`) and write the patch with
+copy of the tag's file (`git -C "/d/src/op-1/my repos/op1-workshop" show v<version>:app.js`) and write the patch with
 `git diff --no-index --no-prefix a b` from folders `a` (the tag's files) and `b` (yours).
 
 1. `adopt-device.patch` (`app.js`, `index.html`, 2026-12-05): a browser that hasn't made choices for this site yet

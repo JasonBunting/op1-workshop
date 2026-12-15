@@ -2,7 +2,7 @@
 """Build a local workshop site (release data + the web app) from a Hundekraft source tree, our patches included.
 
 Run in WSL (python3), e.g.:
-    python3 local_site.py --root /mnt/d/src/hundekraft-vpitch --version 3.3.1-vp1 --id vp1 \
+    python3 local_site.py --root "/mnt/d/src/op-1/my repos/hundekraft-vpitch" --version 3.3.1-vp1 --id vp1 \
         --output sites/3.3.1-vp1 --local-cores sites/3.3.1-local
 
 It is build.py's set-up (the source snapshot as its own pin, no Git checks) followed by release.py's release steps
@@ -20,7 +20,7 @@ p.add_argument('--toolchain', type=Path, default=Path.home() / 'bfin-wrap/bin')
 p.add_argument('--version', required=True, help='product version shown by the workshop and on the boot screen')
 p.add_argument('--id', required=True, help='short tag hashed into this release id')
 p.add_argument('--output', type=Path, required=True)
-p.add_argument('--history', type=Path, default=Path('/mnt/d/src/op1-workshop'),
+p.add_argument('--history', type=Path, default=Path('/mnt/d/src/op-1/my repos/op1-workshop'),
                help='the workshop repository with its v3 tags (git fetch upstream --tags)')
 p.add_argument('--web-tag', default='v3.3.1', help='published workshop tag the web app comes from')
 p.add_argument('--local-cores', type=Path, nargs='*', default=[])
